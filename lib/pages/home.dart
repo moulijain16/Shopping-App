@@ -1,10 +1,16 @@
 import "package:cloud_firestore/cloud_firestore.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
-import "package:shoppingapp/pages/category_products.dart";
+import "package:shoppingapp/pages/all_categories.dart";
+import "package:shoppingapp/pages/all_products.dart";
+import "package:shoppingapp/pages/cart.dart";
 import "package:shoppingapp/pages/product_detail.dart";
 import "package:shoppingapp/services/database.dart";
 import "package:shoppingapp/services/shared_pref.dart";
+import "package:shoppingapp/widget/category_data.dart";
+import "package:shoppingapp/widget/category_tile.dart";
+import "package:shoppingapp/widget/offer_banner.dart";
+import "package:shoppingapp/widget/product_card.dart";
 import "package:shoppingapp/widget/support_widget.dart";
 
 class Home extends StatefulWidget {
@@ -17,23 +23,30 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   bool search = false;
   final TextEditingController searchController = TextEditingController();
+  // All Products loads in pages of 20 and fetches more near the bottom
+  static const int pageSize = 20;
+  int productLimit = pageSize;
+  bool hasMore = true;
+  bool loadingMore = false;
+  late Stream<QuerySnapshot> productsStream = _productsQuery();
+  final ScrollController scrollController = ScrollController();
 
-  List categories = [
-    "images/headphone_icon.png",
-    "images/laptop.png",
-    "images/watch.png",
-    "images/TV.png",
-    "images/product-image.png",
-    
+  Stream<QuerySnapshot> _productsQuery() => DatabaseMethods()
+      .getProductsInCategories(productCategoryNames, limit: productLimit);
 
-  ];
-  List Categoryname = [
-    "Headphones",
-    "Laptop",
-    "Watch",
-    "TV",
-    "Phone"
-  ];
+  void _maybeLoadMore() {
+    if (search || !hasMore || loadingMore || !scrollController.hasClients) {
+      return;
+    }
+    final pos = scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 400) {
+      setState(() {
+        loadingMore = true;
+        productLimit += pageSize;
+        productsStream = _productsQuery();
+      });
+    }
+  }
 
   var queryResultSet = [];
   var tempSearchStore = [];
@@ -59,7 +72,10 @@ class _HomeState extends State<Home> {
     if (queryResultSet.isEmpty) {
       DatabaseMethods().search(upper.substring(0, 1)).then((QuerySnapshot docs) {
         debugPrint("Search found: ${docs.docs.length}");
-        queryResultSet = docs.docs.map((d) => d.data()).toList();
+        queryResultSet = docs.docs
+            .map((d) => d.data() as Map<String, dynamic>)
+            .where(isShopProduct)
+            .toList();
         if (!mounted) return;
         setState(() {
           tempSearchStore = queryResultSet.where((e) {
@@ -102,12 +118,14 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    scrollController.addListener(_maybeLoadMore);
     ontheload();
   }
 
   @override
   void dispose() {
     searchController.dispose();
+    scrollController.dispose();
     super.dispose();
   }
 
@@ -118,6 +136,7 @@ class _HomeState extends State<Home> {
       body: Container(
         margin: EdgeInsets.only(top: 50.0, left: 20.0, right: 20.0),
         child: SingleChildScrollView(
+          controller: scrollController,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -138,11 +157,19 @@ class _HomeState extends State<Home> {
                       ),
                     ],
                   ),
+                  Spacer(),
+                  
+                  SizedBox(width: 12),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
                     child: (image != null && image!.isNotEmpty)
-                        ? Image.network(image!,
-                            height: 70, width: 70, fit: BoxFit.cover)
+                        ? (image!.startsWith("assets/")
+                            ? Image.asset(image!,
+                                height: 70, width: 70, fit: BoxFit.cover)
+                            : Image.network(image!,
+                                height: 70, width: 70, fit: BoxFit.cover,
+                                errorBuilder: (c, e, s) =>
+                                    Icon(Icons.person, size: 60)))
                         : Icon(Icons.person, size: 60),
                   ),
                 ],
@@ -162,7 +189,7 @@ class _HomeState extends State<Home> {
                   },
                   decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: "Search Products",
+                    hintText: "Search dresses, kurtis, sarees...",
                     hintStyle: AppWidget.lightTextFeildStyle(),
                     prefixIcon: search
                         ? GestureDetector(
@@ -196,169 +223,138 @@ class _HomeState extends State<Home> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text("Categories",
-                                style: AppWidget.semiboldTextFeildStyle()),
-                            Text("see all",
-                                style: TextStyle(
-                                    color: Color(0xFFfd6f3e),
-                                    fontSize: 18.0,
-                                    fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                        SizedBox(height: 20.0),
-                        Row(
-                          children: [
-                            Container(
-                              height: 130,
-                              padding: EdgeInsets.all(20),
-                              margin: EdgeInsets.only(right: 20.0),
-                              decoration: BoxDecoration(
-                                  color: Color(0xFFFd6F3E),
-                                  borderRadius: BorderRadius.circular(10)),
-                              child: Center(
-                                child: Text("All",
-                                    style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20.0,
-                                        fontWeight: FontWeight.bold)),
-                              ),
-                            ),
-                            Expanded(
-                              child: Container(
-                                margin: EdgeInsets.only(left: 20.0),
-                                height: 130,
-                                child: ListView.builder(
-                                  padding: EdgeInsets.zero,
-                                  itemCount: categories.length,
-                                  shrinkWrap: true,
-                                  scrollDirection: Axis.horizontal,
-                                  itemBuilder: (context, index) {
-                                    return CategoryTile(
-                                        image: categories[index],
-                                        name: Categoryname[index]);
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 20.0),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text("All Products",
-                                style: AppWidget.semiboldTextFeildStyle()),
-                            Text("see all",
-                                style: TextStyle(
-                                    color: Color(0xFFfd6f3e),
-                                    fontSize: 18.0,
-                                    fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                        SizedBox(height: 20.0),
+                        // Auto-scrolling offers (live from Firestore "Offers")
+                        OfferBanner(),
+                        SizedBox(height: 25.0),
 
-                        // All Products: live list from Firestore
+                        sectionHeader("Categories", () {
+                          Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (context) => AllCategories()));
+                        }),
+                        SizedBox(height: 15.0),
                         SizedBox(
-                          height: 240,
-                          child: StreamBuilder<QuerySnapshot>(
-                            stream: DatabaseMethods().getAllProductsStream(),
-                            builder: (context, snapshot) {
-                              if (snapshot.hasError) {
-                                return Center(
-                                    child: Text("Error: ${snapshot.error}"));
-                              }
-                              if (!snapshot.hasData) {
-                                return Center(
-                                    child: CircularProgressIndicator());
-                              }
-
-                              final docs = snapshot.data!.docs;
-
-                              if (docs.isEmpty) {
-                                return Center(child: Text("No products yet"));
-                              }
-
-                              return ListView.builder(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: docs.length,
-                                itemBuilder: (context, index) {
-                                  final p = docs[index].data()
-                                      as Map<String, dynamic>;
-
-                                  return GestureDetector(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => ProductDetail(
-                                            detail:
-                                                (p["Detail"] ?? "").toString(),
-                                            price:
-                                                (p["Price"] ?? "").toString(),
-                                            name: (p["Name"] ?? "").toString(),
-                                            image:
-                                                (p["Image"] ?? "").toString(),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    child: Container(
-                                      width: 190,
-                                      margin: EdgeInsets.only(right: 20.0),
-                                      padding: EdgeInsets.symmetric(
-                                          horizontal: 15.0, vertical: 10.0),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Column(
-                                        children: [
-                                          Image.network(
-                                            (p["Image"] ?? "").toString(),
-                                            height: 130,
-                                            width: 130,
-                                            fit: BoxFit.contain,
-                                            errorBuilder: (c, e, s) => Icon(
-                                                Icons.image_not_supported,
-                                                size: 60),
-                                          ),
-                                          SizedBox(height: 8),
-                                          Text(
-                                            (p["Name"] ?? "").toString(),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AppWidget
-                                                .semiboldTextFeildStyle(),
-                                          ),
-                                          SizedBox(height: 8),
-                                          Text(
-                                            "\$" +
-                                                (p["Price"] ?? "").toString(),
-                                            style: TextStyle(
-                                              color: Color(0xFFfd6f3e),
-                                              fontSize: 20.0,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
+                          height: 140,
+                          child: ListView.builder(
+                            padding: EdgeInsets.only(bottom: 6),
+                            // "All" + every one of the 21 categories, scrollable
+                            itemCount: shopCategories.length,
+                            scrollDirection: Axis.horizontal,
+                            itemBuilder: (context, index) {
+                              return Padding(
+                                padding: EdgeInsets.only(right: 12.0),
+                                child: CategoryTile(
+                                    category: shopCategories[index],
+                                    width: 96,
+                                    height: 134),
                               );
                             },
                           ),
                         ),
-                        SizedBox(height: 20.0),
+                        SizedBox(height: 25.0),
+
+                        sectionHeader("All Products", () {
+                          Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (context) => AllProducts()));
+                        }),
+                        SizedBox(height: 15.0),
+
+                        // All Products: live 2-column grid from Firestore
+                        StreamBuilder<QuerySnapshot>(
+                          stream: productsStream,
+                          builder: (context, snapshot) {
+                            if (snapshot.hasError) {
+                              return Center(
+                                  child: Text("Error: ${snapshot.error}"));
+                            }
+                            if (!snapshot.hasData) {
+                              return Padding(
+                                padding: EdgeInsets.all(30),
+                                child: Center(
+                                    child: CircularProgressIndicator(
+                                        color: AppColors.accent)),
+                              );
+                            }
+
+                            final docs = snapshot.data!.docs;
+                            // While the bigger page loads, the old results are
+                            // still shown; only update paging once fresh data lands
+                            if (snapshot.connectionState !=
+                                ConnectionState.waiting) {
+                              // Fewer results than asked for = nothing left
+                              hasMore = docs.length >= productLimit;
+                              loadingMore = false;
+                              // Short page that can't scroll yet: keep filling
+                              WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) => _maybeLoadMore());
+                            }
+
+                            if (docs.isEmpty) {
+                              return Padding(
+                                padding: EdgeInsets.all(30),
+                                child: Center(child: Text("No products yet")),
+                              );
+                            }
+
+                            return Column(
+                              children: [
+                                GridView.builder(
+                                  padding: EdgeInsets.zero,
+                                  primary: false,
+                                  shrinkWrap: true,
+                                  physics: NeverScrollableScrollPhysics(),
+                                  gridDelegate: productGridDelegate,
+                                  itemCount: docs.length,
+                                  itemBuilder: (context, index) {
+                                    return ProductCard(
+                                        product: docs[index].data()
+                                            as Map<String, dynamic>);
+                                  },
+                                ),
+                                Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 20),
+                                  child: hasMore
+                                      ? SizedBox(
+                                          height: 26,
+                                          width: 26,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2.5,
+                                              color: AppColors.accent))
+                                      : Text("You've seen all products",
+                                          style: TextStyle(
+                                              color: Colors.black45)),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                        SizedBox(height: 30.0),
                       ],
                     ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget sectionHeader(String title, VoidCallback onSeeAll) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(title, style: AppWidget.semiboldTextFeildStyle()),
+        GestureDetector(
+          onTap: onSeeAll,
+          child: Text("see all",
+              style: TextStyle(
+                  color: AppColors.accent,
+                  fontSize: 18.0,
+                  fontWeight: FontWeight.bold)),
+        ),
+      ],
     );
   }
 
@@ -402,36 +398,6 @@ class _HomeState extends State<Home> {
                   overflow: TextOverflow.ellipsis,
                   style: AppWidget.semiboldTextFeildStyle()),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class CategoryTile extends StatelessWidget {
-  String image, name;
-  CategoryTile({required this.image, required this.name});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-            context,
-            MaterialPageRoute(
-                builder: (context) => CategoryProduct(category: name)));
-      },
-      child: Container(
-        padding: EdgeInsets.all(20),
-        margin: EdgeInsets.only(right: 20.0),
-        decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(10)),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Image.asset(image, height: 50, width: 50, fit: BoxFit.cover),
-            Icon(Icons.arrow_forward),
           ],
         ),
       ),

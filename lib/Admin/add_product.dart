@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 import "package:flutter/material.dart";
 import "package:random_string/random_string.dart";
 import "package:shoppingapp/services/database.dart";
-import "package:shoppingapp/widget/support_widget.dart";
+import "package:shoppingapp/widget/category_data.dart";
 import "package:shoppingapp/widget/support_widget.dart";
 
 import 'package:image_picker/image_picker.dart';
@@ -117,9 +117,8 @@ String firstletter=namecontroller.text.substring(0,1).toUpperCase();
 }
 
    String? value;
-  final List<String>categoryitem=[
-    'Watch','Laptop','TV','Headphones','Phones'
-  ];
+  // Clothing categories (shared with the home page); each maps to a Firestore collection
+  final List<String>categoryitem=productCategoryNames;
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -230,11 +229,18 @@ String firstletter=namecontroller.text.substring(0,1).toUpperCase();
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
         items: categoryitem.map((item) {
+          final cat = shopCategories.firstWhere((c) => c.name == item);
           return DropdownMenuItem<String>(
             value: item,
-            child: Text(
-              item,
-              style: AppWidget.semiboldTextFeildStyle(),
+            child: Row(
+              children: [
+                Icon(cat.icon, color: AppColors.fashion),
+                SizedBox(width: 10),
+                Text(
+                  item,
+                  style: AppWidget.semiboldTextFeildStyle(),
+                ),
+              ],
             ),
           );
         }).toList(),

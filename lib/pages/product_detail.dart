@@ -11,6 +11,7 @@ import 'package:shoppingapp/services/payment_service.dart';
 // import 'package:shoppingapp/services/razorpay_web_service_web.dart';
 import 'package:shoppingapp/services/razorpay_web_service.dart';
 import 'package:shoppingapp/services/database.dart';
+import 'package:shoppingapp/pages/cart.dart';
 
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
@@ -37,7 +38,7 @@ class _ProductDetailState extends State<ProductDetail> {
   // Android emulator backend address
   // static const String backendUrl = 'http://10.0.2.2:3000';
   String get backendUrl =>
-    kIsWeb ? 'http://localhost:3000' : 'http://10.0.2.2:3000';
+    kIsWeb ? 'http://localhost:3000' : 'https://shopping-app-jdbx.onrender.com';
 
   // Load customer details
   Future<void> getthesharedpref() async {
@@ -332,8 +333,37 @@ class _ProductDetailState extends State<ProductDetail> {
 
                     SizedBox(height: 15),
 
-                    SizedBox(
-                      width: double.infinity,
+                    Row(
+                      children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => addProductToCart(context, {
+                          "Name": widget.name,
+                          "Image": widget.image,
+                          "Price": widget.price,
+                          "Detail": widget.detail,
+                        }),
+                        icon: Icon(Icons.add_shopping_cart_rounded,
+                            color: Color(0xFFfd6f3e)),
+                        label: Text(
+                          "Add to Cart",
+                          style: TextStyle(
+                            color: Color(0xFFfd6f3e),
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: Color(0xFFfd6f3e), width: 2),
+                          padding: EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
                       child: ElevatedButton(
                         onPressed: startPayment,
                         style: ElevatedButton.styleFrom(
@@ -347,11 +377,13 @@ class _ProductDetailState extends State<ProductDetail> {
                           "Buy Now",
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 20,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ),
+                    ),
+                      ],
                     ),
                   ],
                 ),

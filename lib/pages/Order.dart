@@ -31,7 +31,7 @@
 import "package:flutter/material.dart";
 import "package:cloud_firestore/cloud_firestore.dart";
 import "package:shoppingapp/services/database.dart";
-import "package:shoppingapp/services/shared_pref.dart";
+import "package:shoppingapp/services/user_session.dart";
 import "package:shoppingapp/widget/support_widget.dart";
 
 class Order extends StatefulWidget {
@@ -51,13 +51,15 @@ class _OrderState extends State<Order> {
     getontheload();
   }
 
+  bool loading = true;
+
   Future<void> getontheload() async {
-    email = await SharedPreferenceHelper().getUserEmail();
+    email = await UserSession.currentEmail();
     if (email != null) {
       orderStream = await DatabaseMethods().getOrders(email!);
     }
     if (mounted) {
-      setState(() {});
+      setState(() => loading = false);
     }
   }
 
@@ -97,7 +99,9 @@ class _OrderState extends State<Order> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: Image.network(
-                      ds["ProductImage"],
+                      (ds.data() as Map<String, dynamic>)["ProductImage"]
+                              ?.toString() ??
+                          "",
                       height: 90,
                       width: 90,
                       fit: BoxFit.cover,
@@ -162,9 +166,11 @@ class _OrderState extends State<Order> {
           style: AppWidget.boldTextFeildStyle(),
         ),
       ),
-      body: orderStream == null
-          ? Center(child: CircularProgressIndicator())
-          : allOrders(),
+      body: loading
+          ? Center(child: CircularProgressIndicator(color: Color(0xFFfd6f3e)))
+          : orderStream == null
+              ? Center(child: Text("Please log in to see your orders"))
+              : allOrders(),
     );
   }
 }

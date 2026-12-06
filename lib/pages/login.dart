@@ -3,6 +3,7 @@ import "package:flutter/material.dart";
 import "package:shoppingapp/pages/bottomnav.dart";
 import "package:shoppingapp/pages/home.dart";
 import "package:shoppingapp/pages/signup.dart";
+import "package:shoppingapp/services/user_session.dart";
 import "package:shoppingapp/widget/support_widget.dart";
 class LogIn extends StatefulWidget {
   const LogIn({super.key});
@@ -23,6 +24,9 @@ class _LogInState extends State<LogIn> {
       email: email,
       password: password,
     );
+
+    // Save name/email/image on the device so Home, Profile and Orders can load
+    await UserSession.saveAfterLogin(email.trim());
 
     if (!mounted) return;
 

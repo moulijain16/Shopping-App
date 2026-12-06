@@ -1,4 +1,5 @@
 import "package:flutter/material.dart";
+import "package:shoppingapp/widget/category_data.dart";
 
 class Onboarding extends StatefulWidget {
   const Onboarding({super.key});
@@ -18,10 +19,25 @@ class _OnboardingState extends State<Onboarding> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-  Image.asset("assets/images/headphone.PNG"),
+  // Women's fashion hero (icon-based until a brand photo is added)
+  Container(
+    height: 340,
+    width: double.infinity,
+    margin: EdgeInsets.symmetric(horizontal: 20.0),
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        colors: [AppColors.blush, Color(0xFFF7E1EC)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+      borderRadius: BorderRadius.circular(30),
+    ),
+    child: Icon(Icons.woman_rounded, size: 220, color: AppColors.fashion),
+  ),
+  SizedBox(height: 30.0),
   Padding(padding: EdgeInsetsGeometry.only(left:20.0),
    child:Text(
-      "Explore\nThe Best\nProducts",
+      "Discover\nYour Style,\nEvery Day",
       style: TextStyle(
         color: Colors.black,
         fontSize: 40,
