@@ -139,9 +139,10 @@ uploadItem() async {
         backgroundColor: Color(0xfff2f2f2),
       body:
       name==null? Center(child: CircularProgressIndicator()):
-      Container(
+      SingleChildScrollView(
         child:Center(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
            GestureDetector(
   onTap: uploadItem,

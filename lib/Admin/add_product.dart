@@ -118,7 +118,7 @@ String firstletter=namecontroller.text.substring(0,1).toUpperCase();
 
    String? value;
   final List<String>categoryitem=[
-    'Watch','Laptop','TV','Headphones'
+    'Watch','Laptop','TV','Headphones','Phones'
   ];
   @override
   Widget build(BuildContext context) {

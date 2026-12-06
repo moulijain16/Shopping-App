@@ -17,23 +17,47 @@ class _LogInState extends State<LogIn> {
   TextEditingController passwordController=TextEditingController();
 
   final _formkey=GlobalKey<FormState>();
-  userLogin()async{
-    try{
-      await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password);
-      Navigator.push(context,MaterialPageRoute(builder: (context)=>BottomNav()));
-    }on FirebaseAuthException catch(e){
-      if(e.code=="user-not"){
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          backgroundColor: Colors.redAccent,
-          content:Text("No User Found For that Email",style:TextStyle(fontSize:20.0),)));
-      }
-      else if(e.code=="wrong-password"){
-         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          backgroundColor: Colors.redAccent,
-          content:Text(" Wrong Password Provided by User ",style:TextStyle(fontSize:20.0),)));
-      }
+ userLogin() async {
+  try {
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+
+    if (!mounted) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (context) => BottomNav()),
+    );
+
+  } on FirebaseAuthException catch (e) {
+
+    String message = "Login failed. Please try again.";
+
+    if (e.code == "user-not-found") {
+      message = "No user found for that email.";
+    } 
+    else if (e.code == "wrong-password") {
+      message = "Wrong password provided.";
+    } 
+    else if (e.code == "invalid-credential") {
+      message = "Invalid email or password.";
+    } 
+    else if (e.code == "invalid-email") {
+      message = "Please enter a valid email.";
     }
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: Colors.redAccent,
+        content: Text(message),
+      ),
+    );
   }
+}
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -106,8 +130,9 @@ class _LogInState extends State<LogIn> {
                        email=mailController.text;
                        password=passwordController.text;
                       });
+                       userLogin();
                     }
-                    userLogin();
+                   
                   },
                   child: Center(
                     child: Container(
