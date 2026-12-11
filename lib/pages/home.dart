@@ -151,10 +151,10 @@ class _HomeState extends State<Home> {
                         "Hey, " + (name ?? "Guest"),
                         style: AppWidget.boldTextFeildStyle(),
                       ),
-                      Text(
-                        "Good Morning",
-                        style: AppWidget.lightTextFeildStyle(),
-                      ),
+                      // Text(
+                      //   "Good Morning",
+                      //   style: AppWidget.lightTextFeildStyle(),
+                      // ),
                     ],
                   ),
                   Spacer(),
