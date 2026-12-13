@@ -42,6 +42,7 @@ dependencies:
   firebase_storage: ^14.0.1
   http: ^1.6.0
   razorpay_flutter: ^1.4.7
+  image: ^4.13.1
   
   
 dev_dependencies:

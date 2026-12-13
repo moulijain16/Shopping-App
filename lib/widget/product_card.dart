@@ -18,17 +18,7 @@ class _ProductCardState extends State<ProductCard> {
 
   Map<String, dynamic> get product => widget.product;
 
-  List<Map<String, dynamic>> get _colors {
-    final value = product["Colors"];
-    if (value is! List) return const [];
-    return value
-        .whereType<Map>()
-        .map((color) => Map<String, dynamic>.from(color))
-        .where((color) => (color["name"] ?? "").toString().isNotEmpty)
-        .toList();
-  }
-
-  void _openProduct({String? initialColor}) {
+  void _openProduct() {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -38,7 +28,6 @@ class _ProductCardState extends State<ProductCard> {
           name: _field("Name"),
           image: _field("Image"),
           product: product,
-          initialColor: initialColor,
         ),
       ),
     );
@@ -109,38 +98,6 @@ class _ProductCardState extends State<ProductCard> {
                         color: AppColors.fashion,
                       ),
                     ),
-                  if (_colors.isNotEmpty) ...[
-                    const SizedBox(height: 7),
-                    SizedBox(
-                      height: 24,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: _colors.length > 5 ? 5 : _colors.length,
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(width: 6),
-                        itemBuilder: (context, index) {
-                          final color = _colors[index];
-                          return Tooltip(
-                            message: (color["name"] ?? "").toString(),
-                            child: GestureDetector(
-                              onTap: () => _openProduct(
-                                initialColor: (color["name"] ?? "").toString(),
-                              ),
-                              child: Container(
-                                width: 21,
-                                height: 21,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _colorFromHex(color["hex"]),
-                                  border: Border.all(color: Colors.black26),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -164,7 +121,7 @@ class _ProductCardState extends State<ProductCard> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Icon(
-                              Icons.shopping_bag_outlined,
+                              Icons.add_shopping_cart_rounded,
                               color: Colors.white,
                               size: 18,
                             ),
@@ -180,12 +137,6 @@ class _ProductCardState extends State<ProductCard> {
         ),
       ),
     );
-  }
-
-  Color _colorFromHex(dynamic value) {
-    final hex = value?.toString().replaceFirst("#", "") ?? "";
-    final parsed = int.tryParse(hex, radix: 16);
-    return parsed == null ? Colors.grey : Color(0xFF000000 | parsed);
   }
 }
 

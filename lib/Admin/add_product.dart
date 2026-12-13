@@ -4,6 +4,7 @@ import "dart:typed_data";
 import "package:flutter/material.dart";
 import "package:http/http.dart" as http;
 import "package:image_picker/image_picker.dart";
+import "package:image/image.dart" as img;
 import "package:random_string/random_string.dart";
 import "package:shoppingapp/services/database.dart";
 import "package:shoppingapp/widget/category_data.dart";
@@ -57,8 +58,8 @@ class _AddProductState extends State<AddProduct> {
   final List<_ProductColorDraft> _selectedColors = [];
 
   Uint8List? selectedImage;
+  _ColorChoice? _selectedMainImageColor;
   String? value;
-  String? _mainImageColor;
   bool _isUploading = false;
 
   final List<String> categoryitem = productCategoryNames;
@@ -77,7 +78,10 @@ class _AddProductState extends State<AddProduct> {
       if (image == null) return;
       final bytes = await image.readAsBytes();
       if (!mounted) return;
-      setState(() => selectedImage = bytes);
+      setState(() {
+        selectedImage = bytes;
+        _selectedMainImageColor = null;
+      });
     } catch (error) {
       _showMessage("Could not select the main image: $error", isError: true);
     }
@@ -101,7 +105,6 @@ class _AddProductState extends State<AddProduct> {
   void _addColor(_ColorChoice choice) {
     if (_selectedColors.any((color) => color.name == choice.name)) return;
     setState(() {
-      _mainImageColor ??= choice.name;
       _selectedColors.add(
         _ProductColorDraft(
           name: choice.name,
@@ -152,9 +155,10 @@ class _AddProductState extends State<AddProduct> {
     if (productName.isEmpty ||
         price.isEmpty ||
         value == null ||
-        selectedImage == null) {
+        selectedImage == null ||
+        _selectedMainImageColor == null) {
       _showMessage(
-        "Name, price, category, and main image are required.",
+        "Name, price, category, main image, and its color are required.",
         isError: true,
       );
       return;
@@ -169,10 +173,28 @@ class _AddProductState extends State<AddProduct> {
       final uploadedColors = <Map<String, dynamic>>[];
       final allImageUrls = <String>[mainImageUrl];
 
-      for (final color in _selectedColors) {
-        final colorImages = <String>[
-          if (_mainImageColor == color.name) mainImageUrl,
-        ];
+      final mainColorName = _selectedMainImageColor!.name;
+      final mainColorIndex = _selectedColors.indexWhere(
+        (color) => color.name.toLowerCase() == mainColorName.toLowerCase(),
+      );
+      final mainColorDraft = mainColorIndex >= 0
+          ? _selectedColors[mainColorIndex]
+          : _ProductColorDraft(
+              name: mainColorName,
+              hex:
+                  "#${_selectedMainImageColor!.color.toARGB32().toRadixString(16).substring(2).toUpperCase()}",
+              color: _selectedMainImageColor!.color,
+            );
+      final orderedColors = [
+        mainColorDraft,
+        ..._selectedColors.where((color) => color != mainColorDraft),
+      ];
+      if (orderedColors.isEmpty) {
+        throw StateError("The main image must belong to a color.");
+      }
+      for (final color in orderedColors) {
+        final colorImages = <String>[];
+        if (color == mainColorDraft) colorImages.add(mainImageUrl);
         for (var index = 0; index < color.photos.length; index++) {
           final photo = color.photos[index];
           final imageUrl = await _uploadImage(
@@ -199,7 +221,7 @@ class _AddProductState extends State<AddProduct> {
         if (detail.isNotEmpty) "Detail": detail,
         if (_selectedSizes.isNotEmpty)
           "Sizes": _availableSizes.where(_selectedSizes.contains).toList(),
-        if (uploadedColors.isNotEmpty) "Colors": uploadedColors,
+        "Colors": uploadedColors,
         "Images": allImageUrls,
       };
 
@@ -213,7 +235,7 @@ class _AddProductState extends State<AddProduct> {
         pricecontroller.clear();
         detailcontroller.clear();
         value = null;
-        _mainImageColor = null;
+        _selectedMainImageColor = null;
         _selectedSizes.clear();
         _selectedColors.clear();
       });
@@ -233,6 +255,96 @@ class _AddProductState extends State<AddProduct> {
         content: Text(message),
       ),
     );
+  }
+
+  void _detectMainImageColor() {
+    if (selectedImage == null) {
+      _showMessage(
+        "Choose the main image before auto-detecting its color.",
+        isError: true,
+      );
+      return;
+    }
+    try {
+      final decoded = img.decodeImage(selectedImage!);
+      if (decoded == null) throw Exception("Image could not be decoded");
+
+      final left = (decoded.width * 0.25).round();
+      final right = (decoded.width * 0.75).round();
+      final top = (decoded.height * 0.20).round();
+      final bottom = (decoded.height * 0.80).round();
+      final stepX = ((right - left) / 100)
+          .ceil()
+          .clamp(1, decoded.width)
+          .toInt();
+      final stepY = ((bottom - top) / 120)
+          .ceil()
+          .clamp(1, decoded.height)
+          .toInt();
+      final colorCounts = <String, int>{};
+      final neutralCounts = <String, int>{};
+
+      for (var y = top; y < bottom; y += stepY) {
+        for (var x = left; x < right; x += stepX) {
+          final pixel = decoded.getPixel(x, y);
+          final red = pixel.r.toInt();
+          final green = pixel.g.toInt();
+          final blue = pixel.b.toInt();
+          final highest = [red, green, blue].reduce((a, b) => a > b ? a : b);
+          final lowest = [red, green, blue].reduce((a, b) => a < b ? a : b);
+          final isBackgroundNeutral = highest - lowest < 18 && highest > 175;
+          final closest = _nearestPaletteColor(red, green, blue);
+          final bucket = isBackgroundNeutral ? neutralCounts : colorCounts;
+          bucket.update(
+            closest.name,
+            (colorCount) => colorCount + 1,
+            ifAbsent: () => 1,
+          );
+        }
+      }
+
+      final selectedCounts = colorCounts.isNotEmpty
+          ? colorCounts
+          : neutralCounts;
+      if (selectedCounts.isEmpty) {
+        throw Exception("No garment color could be detected");
+      }
+      final dominantName = selectedCounts.entries
+          .reduce((a, b) => a.value >= b.value ? a : b)
+          .key;
+      final detectedColor = _colorPalette.firstWhere(
+        (color) => color.name == dominantName,
+      );
+      setState(() => _selectedMainImageColor = detectedColor);
+    } catch (error) {
+      _showMessage(
+        "Could not detect the main image color: $error",
+        isError: true,
+      );
+    }
+  }
+
+  _ColorChoice _nearestPaletteColor(int red, int green, int blue) {
+    var closest = _colorPalette.first;
+    var closestDistance = double.infinity;
+    for (final choice in _colorPalette) {
+      final colorRed = (choice.color.toARGB32() >> 16) & 0xFF;
+      final colorGreen = (choice.color.toARGB32() >> 8) & 0xFF;
+      final colorBlue = choice.color.toARGB32() & 0xFF;
+      final redMean = (red + colorRed) / 2;
+      final deltaRed = red - colorRed;
+      final deltaGreen = green - colorGreen;
+      final deltaBlue = blue - colorBlue;
+      final distance =
+          (2 + redMean / 256) * deltaRed * deltaRed +
+          4 * deltaGreen * deltaGreen +
+          (2 + (255 - redMean) / 256) * deltaBlue * deltaBlue;
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closest = choice;
+      }
+    }
+    return closest;
   }
 
   @override
@@ -275,6 +387,30 @@ class _AddProductState extends State<AddProduct> {
                         : Image.memory(selectedImage!, fit: BoxFit.cover),
                   ),
                 ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      "Main image color (required)",
+                      style: AppWidget.lightTextFeildStyle(),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: selectedImage == null
+                        ? null
+                        : _detectMainImageColor,
+                    icon: const Icon(Icons.auto_awesome),
+                    label: const Text("Auto-detect"),
+                  ),
+                ],
+              ),
+              _paletteChips(
+                isSelected: (choice) =>
+                    _selectedMainImageColor?.name == choice.name,
+                onSelected: (choice) =>
+                    setState(() => _selectedMainImageColor = choice),
               ),
               const SizedBox(height: 22),
               _textField(label: "Product Name", controller: namecontroller),
@@ -353,33 +489,14 @@ class _AddProductState extends State<AddProduct> {
               const SizedBox(height: 24),
               Text("Colors (optional)", style: AppWidget.lightTextFeildStyle()),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: _colorPalette.map((choice) {
-                  final added = _selectedColors.any(
-                    (color) => color.name == choice.name,
-                  );
-                  return ChoiceChip(
-                    avatar: CircleAvatar(
-                      backgroundColor: choice.color,
-                      radius: 9,
-                    ),
-                    label: Text(choice.name),
-                    selected: added,
-                    selectedColor: AppColors.accent.withValues(alpha: 0.18),
-                    onSelected: (selected) {
-                      if (selected) _addColor(choice);
-                    },
-                  );
-                }).toList(),
+              _paletteChips(
+                isSelected: (choice) => _selectedColors.any(
+                  (color) =>
+                      color.name.toLowerCase() == choice.name.toLowerCase(),
+                ),
+                onSelected: _addColor,
               ),
               if (_selectedColors.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  "Choose the color represented by the main product image.",
-                  style: TextStyle(color: Colors.black54, fontSize: 12),
-                ),
                 const SizedBox(height: 14),
                 ..._selectedColors.map(_colorCard),
               ],
@@ -419,6 +536,27 @@ class _AddProductState extends State<AddProduct> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _paletteChips({
+    required bool Function(_ColorChoice choice) isSelected,
+    required ValueChanged<_ColorChoice> onSelected,
+  }) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: _colorPalette.map((choice) {
+        return ChoiceChip(
+          avatar: CircleAvatar(backgroundColor: choice.color, radius: 9),
+          label: Text(choice.name),
+          selected: isSelected(choice),
+          selectedColor: AppColors.accent.withValues(alpha: 0.18),
+          onSelected: (selected) {
+            if (selected) onSelected(choice);
+          },
+        );
+      }).toList(),
     );
   }
 
@@ -469,26 +607,12 @@ class _AddProductState extends State<AddProduct> {
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: () => setState(() {
-                    _selectedColors.remove(color);
-                    if (_mainImageColor == color.name) {
-                      _mainImageColor = null;
-                    }
-                  }),
+                  onPressed: () =>
+                      setState(() => _selectedColors.remove(color)),
                   icon: const Icon(Icons.delete_outline),
                   label: const Text("Remove color"),
                 ),
               ],
-            ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _mainImageColor == color.name,
-              title: const Text("Use main image for this color"),
-              onChanged: (selected) {
-                setState(() {
-                  _mainImageColor = selected == true ? color.name : null;
-                });
-              },
             ),
             const SizedBox(height: 4),
             OutlinedButton.icon(

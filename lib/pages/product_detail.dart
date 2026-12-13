@@ -74,17 +74,70 @@ class _ProductDetailState extends State<ProductDetail> {
 
   List<Map<String, dynamic>> get _colors {
     final value = _product['Colors'];
+    final colors = <Map<String, dynamic>>[];
+    final indicesByName = <String, int>{};
     if (value is List) {
-      final colors = value
-          .whereType<Map>()
-          .map((color) => Map<String, dynamic>.from(color))
-          .where((color) => color['name'] != null)
-          .toList();
-      if (colors.isNotEmpty) return colors;
+      for (final entry in value.whereType<Map>()) {
+        final color = Map<String, dynamic>.from(entry);
+        final name = (color['name'] ?? '').toString().trim();
+        if (name.isEmpty) continue;
+
+        final nameKey = name.toLowerCase();
+        final images = color['images'] is List
+            ? (color['images'] as List)
+                  .map((image) => image.toString())
+                  .where((image) => image.isNotEmpty)
+                  .toSet()
+                  .toList()
+            : <String>[];
+        final existingIndex = indicesByName[nameKey];
+        if (existingIndex == null) {
+          color['name'] = name;
+          color['images'] = images;
+          colors.add(color);
+          indicesByName[nameKey] = colors.length - 1;
+        } else {
+          final existingImages = (colors[existingIndex]['images'] as List)
+              .cast<String>();
+          for (final image in images) {
+            if (!existingImages.contains(image)) existingImages.add(image);
+          }
+        }
+      }
     }
-    return [
-      {'name': 'Default', 'hex': '#808080', 'images': _allImages},
-    ];
+
+    final mainImage = (widget.product?['Image'] ?? widget.image).toString();
+    if (mainImage.isNotEmpty &&
+        !colors.any((color) => (color['images'] as List).contains(mainImage))) {
+      const fallbackName = 'Other';
+      final fallbackIndex = indicesByName[fallbackName.toLowerCase()];
+      if (fallbackIndex == null) {
+        colors.insert(0, {
+          'name': fallbackName,
+          'hex': '#808080',
+          'images': [mainImage],
+        });
+        for (final entry in indicesByName.entries) {
+          indicesByName[entry.key] = entry.value + 1;
+        }
+        indicesByName[fallbackName.toLowerCase()] = 0;
+      } else {
+        final fallbackImages = (colors[fallbackIndex]['images'] as List)
+            .cast<String>();
+        fallbackImages.insert(0, mainImage);
+      }
+    }
+
+    if (colors.isEmpty && mainImage.isNotEmpty) {
+      return [
+        {
+          'name': 'Other',
+          'hex': '#808080',
+          'images': [mainImage],
+        },
+      ];
+    }
+    return colors;
   }
 
   List<String> get _sizes {
@@ -104,6 +157,7 @@ class _ProductDetailState extends State<ProductDetail> {
   }
 
   List<String> _imagesForColor(int index) {
+    if (_colors.isEmpty) return _allImages;
     final value = _colors[index]['images'];
     if (value is List) {
       final images = value
