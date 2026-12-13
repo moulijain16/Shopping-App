@@ -48,3 +48,6 @@ app.*.map.json
 .widget_preview/
 node_modules/
 .env
+seed/serviceAccountKey.json
+seed/uploaded.json
+seed/node_modules/

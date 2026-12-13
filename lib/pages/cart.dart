@@ -9,27 +9,37 @@ import "package:shoppingapp/widget/support_widget.dart";
 /// Adds a product map (Name, Image, Price, Detail, Category) to the
 /// signed-in user's cart and shows a confirmation.
 Future<void> addProductToCart(
-    BuildContext context, Map<String, dynamic> product) async {
+  BuildContext context,
+  Map<String, dynamic> product,
+) async {
   final messenger = ScaffoldMessenger.of(context);
   final email = await UserSession.currentEmail();
   if (email == null) {
-    messenger.showSnackBar(SnackBar(
+    messenger.showSnackBar(
+      SnackBar(
         backgroundColor: Colors.redAccent,
-        content: Text("Please log in to add items to your cart")));
+        content: Text("Please log in to add items to your cart"),
+      ),
+    );
     return;
   }
   try {
     await DatabaseMethods().addToCart(email, product);
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
-      backgroundColor: AppColors.fashion,
-      duration: Duration(seconds: 2),
-      content: Text("${product["Name"]} added to cart"),
-    ));
+    messenger.showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.fashion,
+        duration: Duration(seconds: 2),
+        content: Text("${product["Name"]} added to cart"),
+      ),
+    );
   } catch (e) {
-    messenger.showSnackBar(SnackBar(
+    messenger.showSnackBar(
+      SnackBar(
         backgroundColor: Colors.redAccent,
-        content: Text("Could not add to cart: $e")));
+        content: Text("Could not add to cart: $e"),
+      ),
+    );
   }
 }
 
@@ -64,7 +74,9 @@ class _CartButtonState extends State<CartButton> {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () => Navigator.push(
-          context, MaterialPageRoute(builder: (context) => CartPage())),
+        context,
+        MaterialPageRoute(builder: (context) => CartPage()),
+      ),
       child: StreamBuilder<QuerySnapshot>(
         stream: cartStream,
         builder: (context, snapshot) {
@@ -78,10 +90,14 @@ class _CartButtonState extends State<CartButton> {
               Container(
                 padding: EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16)),
-                child: Icon(Icons.shopping_bag_outlined,
-                    size: 28, color: Colors.black),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(
+                  Icons.shopping_bag_outlined,
+                  size: 28,
+                  color: Colors.black,
+                ),
               ),
               if (count > 0)
                 Positioned(
@@ -91,14 +107,18 @@ class _CartButtonState extends State<CartButton> {
                     padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     constraints: BoxConstraints(minWidth: 20),
                     decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        borderRadius: BorderRadius.circular(10)),
-                    child: Text("$count",
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold)),
+                      color: AppColors.accent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      "$count",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -144,42 +164,41 @@ class _CartPageState extends State<CartPage> {
       body: loading
           ? Center(child: CircularProgressIndicator(color: AppColors.accent))
           : cartStream == null
-              ? Center(child: Text("Please log in to see your cart"))
-              : StreamBuilder<QuerySnapshot>(
-                  stream: cartStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Center(child: Text("Error: ${snapshot.error}"));
-                    }
-                    if (!snapshot.hasData) {
-                      return Center(
-                          child: CircularProgressIndicator(
-                              color: AppColors.accent));
-                    }
-                    final docs = snapshot.data!.docs;
-                    if (docs.isEmpty) return _emptyCart();
+          ? Center(child: Text("Please log in to see your cart"))
+          : StreamBuilder<QuerySnapshot>(
+              stream: cartStream,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: Text("Error: ${snapshot.error}"));
+                }
+                if (!snapshot.hasData) {
+                  return Center(
+                    child: CircularProgressIndicator(color: AppColors.accent),
+                  );
+                }
+                final docs = snapshot.data!.docs;
+                if (docs.isEmpty) return _emptyCart();
 
-                    double total = 0;
-                    for (final d in docs) {
-                      final m = d.data() as Map<String, dynamic>;
-                      total += parsePrice((m["Price"] ?? "").toString()) *
-                          qtyOf(m);
-                    }
+                double total = 0;
+                for (final d in docs) {
+                  final m = d.data() as Map<String, dynamic>;
+                  total += parsePrice((m["Price"] ?? "").toString()) * qtyOf(m);
+                }
 
-                    return Column(
-                      children: [
-                        Expanded(
-                          child: ListView.builder(
-                            padding: EdgeInsets.all(16),
-                            itemCount: docs.length,
-                            itemBuilder: (context, i) => _cartItem(docs[i]),
-                          ),
-                        ),
-                        _totalBar(total),
-                      ],
-                    );
-                  },
-                ),
+                return Column(
+                  children: [
+                    Expanded(
+                      child: ListView.builder(
+                        padding: EdgeInsets.all(16),
+                        itemCount: docs.length,
+                        itemBuilder: (context, i) => _cartItem(docs[i]),
+                      ),
+                    ),
+                    _totalBar(total),
+                  ],
+                );
+              },
+            ),
     );
   }
 
@@ -192,8 +211,10 @@ class _CartPageState extends State<CartPage> {
           SizedBox(height: 12),
           Text("Your cart is empty", style: AppWidget.semiboldTextFeildStyle()),
           SizedBox(height: 6),
-          Text("Add your favourite styles to see them here",
-              style: TextStyle(color: Colors.black54)),
+          Text(
+            "Add your favourite styles to see them here",
+            style: TextStyle(color: Colors.black54),
+          ),
         ],
       ),
     );
@@ -216,6 +237,13 @@ class _CartPageState extends State<CartPage> {
             price: price,
             name: name,
             image: image,
+            product: m,
+            initialColor: (m["Color"] ?? "").toString().isEmpty
+                ? null
+                : (m["Color"] ?? "").toString(),
+            initialSize: (m["Size"] ?? "").toString().isEmpty
+                ? null
+                : (m["Size"] ?? "").toString(),
           ),
         ),
       ),
@@ -223,51 +251,89 @@ class _CartPageState extends State<CartPage> {
         margin: EdgeInsets.only(bottom: 12),
         padding: EdgeInsets.all(10),
         decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(14)),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+        ),
         child: Row(
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: Image.network(image,
+              child: Image.network(
+                image,
+                height: 90,
+                width: 75,
+                fit: BoxFit.cover,
+                errorBuilder: (c, e, s) => Container(
                   height: 90,
                   width: 75,
-                  fit: BoxFit.cover,
-                  errorBuilder: (c, e, s) => Container(
-                      height: 90,
-                      width: 75,
-                      color: AppColors.blush,
-                      child: Icon(Icons.checkroom_rounded,
-                          color: AppColors.fashion))),
+                  color: AppColors.blush,
+                  child: Icon(
+                    Icons.checkroom_rounded,
+                    color: AppColors.fashion,
+                  ),
+                ),
+              ),
             ),
             SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  Text(
+                    name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                   SizedBox(height: 4),
-                  Text("\$$price",
-                      style: TextStyle(
-                          color: AppColors.accent,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold)),
+                  Text(
+                    "\$$price",
+                    style: TextStyle(
+                      color: AppColors.accent,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if ((m["Color"] ?? "").toString().isNotEmpty ||
+                      (m["Size"] ?? "").toString().isNotEmpty) ...[
+                    SizedBox(height: 4),
+                    Text(
+                      [
+                        if ((m["Color"] ?? "").toString().isNotEmpty)
+                          "Color: ${m["Color"]}",
+                        if ((m["Size"] ?? "").toString().isNotEmpty)
+                          "Size: ${m["Size"]}",
+                      ].join(" · "),
+                      style: TextStyle(color: Colors.black54, fontSize: 12),
+                    ),
+                  ],
                   SizedBox(height: 8),
                   Row(
                     children: [
-                      _qtyButton(Icons.remove,
-                          () => DatabaseMethods().updateCartQuantity(doc.id, qty - 1)),
+                      _qtyButton(
+                        Icons.remove,
+                        () => DatabaseMethods().updateCartQuantity(
+                          doc.id,
+                          qty - 1,
+                        ),
+                      ),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: 12),
-                        child: Text("$qty",
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
+                        child: Text(
+                          "$qty",
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
-                      _qtyButton(Icons.add,
-                          () => DatabaseMethods().updateCartQuantity(doc.id, qty + 1)),
+                      _qtyButton(
+                        Icons.add,
+                        () => DatabaseMethods().updateCartQuantity(
+                          doc.id,
+                          qty + 1,
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -309,11 +375,14 @@ class _CartPageState extends State<CartPage> {
         children: [
           Text("Total", style: AppWidget.lightTextFeildStyle()),
           Spacer(),
-          Text("\$${total.toStringAsFixed(2)}",
-              style: TextStyle(
-                  color: AppColors.accent,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold)),
+          Text(
+            "\$${total.toStringAsFixed(2)}",
+            style: TextStyle(
+              color: AppColors.accent,
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ],
       ),
     );

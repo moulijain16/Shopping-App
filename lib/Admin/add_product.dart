@@ -1,16 +1,14 @@
-import "package:firebase_auth/firebase_auth.dart";
-import "package:firebase_storage/firebase_storage.dart";
-import 'dart:io';
-import 'dart:typed_data';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
+import "dart:convert";
+import "dart:typed_data";
+
 import "package:flutter/material.dart";
+import "package:http/http.dart" as http;
+import "package:image_picker/image_picker.dart";
 import "package:random_string/random_string.dart";
 import "package:shoppingapp/services/database.dart";
 import "package:shoppingapp/widget/category_data.dart";
 import "package:shoppingapp/widget/support_widget.dart";
 
-import 'package:image_picker/image_picker.dart';
 class AddProduct extends StatefulWidget {
   const AddProduct({super.key});
 
@@ -19,254 +17,562 @@ class AddProduct extends StatefulWidget {
 }
 
 class _AddProductState extends State<AddProduct> {
-  final ImagePicker _picker=ImagePicker();
+  static const List<String> _availableSizes = [
+    "S",
+    "M",
+    "L",
+    "XL",
+    "XXL",
+    "Free Size",
+    "28",
+    "30",
+    "32",
+    "34",
+    "36",
+  ];
+
+  static const List<_ColorChoice> _colorPalette = [
+    _ColorChoice("Black", Color(0xFF111111)),
+    _ColorChoice("White", Color(0xFFFFFFFF)),
+    _ColorChoice("Red", Color(0xFFC0392B)),
+    _ColorChoice("Maroon", Color(0xFF800000)),
+    _ColorChoice("Pink", Color(0xFFE8A6B7)),
+    _ColorChoice("Blue", Color(0xFF1F3A93)),
+    _ColorChoice("Light Blue", Color(0xFF87CEEB)),
+    _ColorChoice("Green", Color(0xFF0B6623)),
+    _ColorChoice("Olive", Color(0xFF808000)),
+    _ColorChoice("Beige", Color(0xFFE1C699)),
+    _ColorChoice("Grey", Color(0xFF808080)),
+    _ColorChoice("Brown", Color(0xFF8B4513)),
+    _ColorChoice("Lavender", Color(0xFFC3B1E1)),
+    _ColorChoice("Yellow", Color(0xFFF1C40F)),
+    _ColorChoice("Navy", Color(0xFF000080)),
+  ];
+
+  final ImagePicker _picker = ImagePicker();
+  final TextEditingController namecontroller = TextEditingController();
+  final TextEditingController pricecontroller = TextEditingController();
+  final TextEditingController detailcontroller = TextEditingController();
+  final Set<String> _selectedSizes = {};
+  final List<_ProductColorDraft> _selectedColors = [];
+
   Uint8List? selectedImage;
-  TextEditingController namecontroller=new TextEditingController();
-  TextEditingController pricecontroller=new TextEditingController();
-  TextEditingController detailcontroller=new TextEditingController();
-  // Future getImage()async{
-  //   var image=await _picker.pickImage(source:ImageSource.gallery);
-  //   selectedImage=File(image!.path);
-  //   setState(() {
-      
-  //   });
-  // }
+  String? value;
+  String? _mainImageColor;
+  bool _isUploading = false;
 
+  final List<String> categoryitem = productCategoryNames;
 
-
-  Future getImage() async {
-  var image = await _picker.pickImage(
-    source: ImageSource.gallery,
-  );
-
-  if (image != null) {
-    selectedImage = await image.readAsBytes();
-    setState(() {});
+  @override
+  void dispose() {
+    namecontroller.dispose();
+    pricecontroller.dispose();
+    detailcontroller.dispose();
+    super.dispose();
   }
-}
 
+  Future<void> getImage() async {
+    try {
+      final image = await _picker.pickImage(source: ImageSource.gallery);
+      if (image == null) return;
+      final bytes = await image.readAsBytes();
+      if (!mounted) return;
+      setState(() => selectedImage = bytes);
+    } catch (error) {
+      _showMessage("Could not select the main image: $error", isError: true);
+    }
+  }
 
+  Future<void> _pickColorPhotos(_ProductColorDraft color) async {
+    try {
+      final files = await _picker.pickMultiImage();
+      if (files.isEmpty) return;
+      final photos = <_ColorPhoto>[];
+      for (final file in files) {
+        photos.add(_ColorPhoto(file.name, await file.readAsBytes()));
+      }
+      if (!mounted) return;
+      setState(() => color.photos.addAll(photos));
+    } catch (error) {
+      _showMessage("Could not select color photos: $error", isError: true);
+    }
+  }
 
-   
-uploadItem() async {
-  if (selectedImage != null &&
-      namecontroller.text.isNotEmpty &&
-      value != null) {
+  void _addColor(_ColorChoice choice) {
+    if (_selectedColors.any((color) => color.name == choice.name)) return;
+    setState(() {
+      _mainImageColor ??= choice.name;
+      _selectedColors.add(
+        _ProductColorDraft(
+          name: choice.name,
+          hex:
+              "#${choice.color.toARGB32().toRadixString(16).substring(2).toUpperCase()}",
+          color: choice.color,
+        ),
+      );
+    });
+  }
 
-    String addId = randomAlphaNumeric(10);
-
-    var uri = Uri.parse(
-      "https://api.cloudinary.com/v1_1/r6gnz2pv/image/upload"
+  Future<String> _uploadImage(Uint8List bytes, String originalName) async {
+    final request = http.MultipartRequest(
+      "POST",
+      Uri.parse("https://api.cloudinary.com/v1_1/r6gnz2pv/image/upload"),
     );
-
-    var request = http.MultipartRequest("POST", uri);
     request.fields["upload_preset"] = "shoppingapp_unsigned";
-
     request.files.add(
       http.MultipartFile.fromBytes(
         "file",
-        selectedImage!,
-        filename: "$addId.jpg",
+        bytes,
+        filename: "${randomAlphaNumeric(12)}_$originalName",
       ),
     );
 
-    var response = await request.send();
-    var responseData = await response.stream.bytesToString();
-    var data = jsonDecode(responseData);
+    final response = await request.send();
+    final responseBody = await response.stream.bytesToString();
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(responseBody) as Map<String, dynamic>;
+    } catch (error) {
+      throw Exception("Cloudinary returned an invalid response: $error");
+    }
+    if (response.statusCode != 200 || data["secure_url"] == null) {
+      throw Exception(
+        "Cloudinary upload failed (${response.statusCode}): "
+        "${data["error"]?["message"] ?? responseBody}",
+      );
+    }
+    return data["secure_url"].toString();
+  }
 
-    if (response.statusCode == 200) {
-      var downloadUrl = data["secure_url"];
+  Future<void> uploadItem() async {
+    final productName = namecontroller.text.trim();
+    final price = pricecontroller.text.trim();
+    final detail = detailcontroller.text.trim();
 
-String firstletter=namecontroller.text.substring(0,1).toUpperCase();
+    if (productName.isEmpty ||
+        price.isEmpty ||
+        value == null ||
+        selectedImage == null) {
+      _showMessage(
+        "Name, price, category, and main image are required.",
+        isError: true,
+      );
+      return;
+    }
 
+    setState(() => _isUploading = true);
+    try {
+      final mainImageUrl = await _uploadImage(
+        selectedImage!,
+        "main_${randomAlphaNumeric(8)}.jpg",
+      );
+      final uploadedColors = <Map<String, dynamic>>[];
+      final allImageUrls = <String>[mainImageUrl];
 
-      Map<String, dynamic> addProduct = {
-        "Name": namecontroller.text,
-        "Image": downloadUrl,
-        "Searchkey":firstletter,
-        "UpdatedName":namecontroller.text.toUpperCase(),
-        "Price":pricecontroller.text,
-        "Detail":detailcontroller.text,
+      for (final color in _selectedColors) {
+        final colorImages = <String>[
+          if (_mainImageColor == color.name) mainImageUrl,
+        ];
+        for (var index = 0; index < color.photos.length; index++) {
+          final photo = color.photos[index];
+          final imageUrl = await _uploadImage(
+            photo.bytes,
+            "${color.name.toLowerCase().replaceAll(" ", "_")}_${index + 1}_${photo.name}",
+          );
+          colorImages.add(imageUrl);
+          allImageUrls.add(imageUrl);
+        }
+        uploadedColors.add({
+          "name": color.name,
+          "hex": color.hex,
+          "images": colorImages,
+        });
+      }
+
+      final firstLetter = productName.substring(0, 1).toUpperCase();
+      final productData = <String, dynamic>{
+        "Name": productName,
+        "Image": mainImageUrl,
+        "Searchkey": firstLetter,
+        "UpdatedName": productName.toUpperCase(),
+        "Price": price,
+        if (detail.isNotEmpty) "Detail": detail,
+        if (_selectedSizes.isNotEmpty)
+          "Sizes": _availableSizes.where(_selectedSizes.contains).toList(),
+        if (uploadedColors.isNotEmpty) "Colors": uploadedColors,
+        "Images": allImageUrls,
       };
 
-      await DatabaseMethods().addProduct(addProduct, value!).then((value)async{
-        await DatabaseMethods().addAllProducts(addProduct);
-      });
+      await DatabaseMethods().addProduct(productData, value!);
+      await DatabaseMethods().addAllProducts(productData);
 
+      if (!mounted) return;
       setState(() {
         selectedImage = null;
         namecontroller.clear();
-         pricecontroller.clear();
+        pricecontroller.clear();
         detailcontroller.clear();
         value = null;
+        _mainImageColor = null;
+        _selectedSizes.clear();
+        _selectedColors.clear();
       });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.green,
-          content: Text(
-            "Product has been Uploaded Successfully!!!",
-            style: TextStyle(fontSize: 20.0),
-          ),
-        ),
-      );
-    } else {
-      print("Cloudinary Error: $responseData");
+      _showMessage("Product has been uploaded successfully.");
+    } catch (error) {
+      _showMessage("Could not upload product: $error", isError: true);
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
     }
   }
-}
 
-   String? value;
-  // Clothing categories (shared with the home page); each maps to a Firestore collection
-  final List<String>categoryitem=productCategoryNames;
+  void _showMessage(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: isError ? Colors.redAccent : Colors.green,
+        content: Text(message),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar:AppBar(
-        leading:GestureDetector(
-          onTap: (){
-            Navigator.pop(context);
-          },
-          child: Icon(Icons.arrow_back_ios_new_outlined)),
-        title:Center(
-          child: Text(
-            "Add Product",
-            style:AppWidget.semiboldTextFeildStyle()
-            ),
-        )),
-      body:SingleChildScrollView(
-        child: Container(
-          margin:EdgeInsets.only(left:20.0,top:20.0,right:20.0,bottom:20.0),
-          child:Column(
+      appBar: AppBar(
+        leading: IconButton(
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.arrow_back_ios_new_outlined),
+        ),
+        title: Text("Add Product", style: AppWidget.semiboldTextFeildStyle()),
+        centerTitle: true,
+      ),
+      body: AbsorbPointer(
+        absorbing: _isUploading,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-        Text("Upload the Product Image",style:AppWidget.lightTextFeildStyle()),
-        SizedBox(height: 20.0,),
-        selectedImage==null?GestureDetector(
-          onTap:(){
-            getImage();
-          },
-          child: Center(
-            child: Container(
-        height:150,
-        width:150,
-        decoration:BoxDecoration(
-          border:Border.all(color:Colors.black,width:1.5),borderRadius: BorderRadius.circular(20),
-        ),
-        child:Icon(Icons.camera_alt_outlined)
-            ),
+              Text(
+                "Main Product Image (required)",
+                style: AppWidget.lightTextFeildStyle(),
+              ),
+              const SizedBox(height: 14),
+              Center(
+                child: GestureDetector(
+                  onTap: getImage,
+                  child: Container(
+                    height: 160,
+                    width: 160,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border.all(color: Colors.black54, width: 1.5),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: selectedImage == null
+                        ? const Icon(Icons.camera_alt_outlined, size: 42)
+                        : Image.memory(selectedImage!, fit: BoxFit.cover),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              _textField(label: "Product Name", controller: namecontroller),
+              const SizedBox(height: 18),
+              _textField(
+                label: "Product Price",
+                controller: pricecontroller,
+                keyboardType: TextInputType.number,
+              ),
+              const SizedBox(height: 18),
+              _textField(
+                label: "Product Detail (optional)",
+                controller: detailcontroller,
+                maxLines: 4,
+              ),
+              const SizedBox(height: 20),
+              Text(
+                "Product Category (required)",
+                style: AppWidget.lightTextFeildStyle(),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFececf8),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    isExpanded: true,
+                    value: value,
+                    hint: const Text("Select Category"),
+                    items: categoryitem.map((item) {
+                      final category = shopCategories.firstWhere(
+                        (entry) => entry.name == item,
+                      );
+                      return DropdownMenuItem<String>(
+                        value: item,
+                        child: Row(
+                          children: [
+                            Icon(category.icon, color: AppColors.fashion),
+                            const SizedBox(width: 10),
+                            Text(item),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (newValue) => setState(() => value = newValue),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text("Sizes (optional)", style: AppWidget.lightTextFeildStyle()),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: _availableSizes.map((size) {
+                  return FilterChip(
+                    label: Text(size),
+                    selected: _selectedSizes.contains(size),
+                    selectedColor: AppColors.accent.withValues(alpha: 0.18),
+                    checkmarkColor: AppColors.accent,
+                    onSelected: (selected) {
+                      setState(() {
+                        if (selected) {
+                          _selectedSizes.add(size);
+                        } else {
+                          _selectedSizes.remove(size);
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 24),
+              Text("Colors (optional)", style: AppWidget.lightTextFeildStyle()),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: _colorPalette.map((choice) {
+                  final added = _selectedColors.any(
+                    (color) => color.name == choice.name,
+                  );
+                  return ChoiceChip(
+                    avatar: CircleAvatar(
+                      backgroundColor: choice.color,
+                      radius: 9,
+                    ),
+                    label: Text(choice.name),
+                    selected: added,
+                    selectedColor: AppColors.accent.withValues(alpha: 0.18),
+                    onSelected: (selected) {
+                      if (selected) _addColor(choice);
+                    },
+                  );
+                }).toList(),
+              ),
+              if (_selectedColors.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  "Choose the color represented by the main product image.",
+                  style: TextStyle(color: Colors.black54, fontSize: 12),
+                ),
+                const SizedBox(height: 14),
+                ..._selectedColors.map(_colorCard),
+              ],
+              const SizedBox(height: 28),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _isUploading ? null : uploadItem,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: _isUploading
+                      ? const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(width: 12),
+                            Text("Uploading..."),
+                          ],
+                        )
+                      : const Text(
+                          "Add Product",
+                          style: TextStyle(fontSize: 18),
+                        ),
+                ),
+              ),
+            ],
           ),
-        ):Center(
-          child: Material(
-            elevation:4.0,
-            borderRadius: BorderRadius.circular(20),
-            child: Container(
-          height:150,
-          width:150,
-          decoration:BoxDecoration(
-            border:Border.all(color:Colors.black,width:1.5),borderRadius: BorderRadius.circular(20),
-          ),
-          child:ClipRRect( 
-          borderRadius: BorderRadius.circular(20),
-          child:Image.memory(selectedImage!,fit:BoxFit.cover)),
-             
-          )
         ),
-          ),
-        
-          
-        SizedBox(height:20.0),
-        Text("Product Name",style:AppWidget.lightTextFeildStyle()),
-        SizedBox(height:20.0),
-        
+      ),
+    );
+  }
+
+  Widget _textField({
+    required String label,
+    required TextEditingController controller,
+    int maxLines = 1,
+    TextInputType? keyboardType,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: AppWidget.lightTextFeildStyle()),
+        const SizedBox(height: 10),
         Container(
-          padding: EdgeInsets.symmetric(horizontal: 20.0),
-          width:MediaQuery.of(context).size.width,
-          decoration:BoxDecoration(color:Color(0xFFececf8),borderRadius:BorderRadius.circular(20)),
-          child:TextField(
-            controller:namecontroller,
-            decoration: InputDecoration(border:InputBorder.none),
-          )
-        ),
-        SizedBox(height:20.0),
-        Text("Product Price",style:AppWidget.lightTextFeildStyle()),
-        SizedBox(height:20.0),
-        
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 20.0),
-          width:MediaQuery.of(context).size.width,
-          decoration:BoxDecoration(color:Color(0xFFececf8),borderRadius:BorderRadius.circular(20)),
-          child:TextField(
-            controller:pricecontroller,
-            decoration: InputDecoration(border:InputBorder.none),
-          )
-        ),
-          SizedBox(height:20.0),
-        Text("Product Detail",style:AppWidget.lightTextFeildStyle()),
-        SizedBox(height:20.0),
-        
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 20.0),
-          width:MediaQuery.of(context).size.width,
-          decoration:BoxDecoration(color:Color(0xFFececf8),borderRadius:BorderRadius.circular(20)),
-          child:TextField(
-            maxLines:6,
-            controller:detailcontroller,
-            decoration: InputDecoration(border:InputBorder.none),
-          )
-        ),
-          
-        SizedBox(height:20.0),
-        Text("Product Category",style:AppWidget.lightTextFeildStyle()),
-        SizedBox(height:20.0),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 10.0),
-          width: MediaQuery.of(context).size.width,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: Color(0xFFececf8),
-            borderRadius: BorderRadius.circular(10),
+            color: const Color(0xFFececf8),
+            borderRadius: BorderRadius.circular(14),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-        items: categoryitem.map((item) {
-          final cat = shopCategories.firstWhere((c) => c.name == item);
-          return DropdownMenuItem<String>(
-            value: item,
-            child: Row(
+          child: TextField(
+            controller: controller,
+            maxLines: maxLines,
+            keyboardType: keyboardType,
+            decoration: const InputDecoration(border: InputBorder.none),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _colorCard(_ProductColorDraft color) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Icon(cat.icon, color: AppColors.fashion),
-                SizedBox(width: 10),
-                Text(
-                  item,
-                  style: AppWidget.semiboldTextFeildStyle(),
+                CircleAvatar(backgroundColor: color.color, radius: 12),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    color.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => setState(() {
+                    _selectedColors.remove(color);
+                    if (_mainImageColor == color.name) {
+                      _mainImageColor = null;
+                    }
+                  }),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text("Remove color"),
                 ),
               ],
             ),
-          );
-        }).toList(),
-        onChanged: (value) {
-          setState(() {
-            this.value = value;
-          });
-        },
-        dropdownColor: Colors.white,
-        hint:Text("Select Category"),
-        iconSize:36,
-        icon:Icon(Icons.arrow_drop_down,color:Colors.black),
-        value:value,
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _mainImageColor == color.name,
+              title: const Text("Use main image for this color"),
+              onChanged: (selected) {
+                setState(() {
+                  _mainImageColor = selected == true ? color.name : null;
+                });
+              },
             ),
-          ),
-        ),
-        SizedBox(height:30.0),
-        Center(child: ElevatedButton(onPressed: (){
-          uploadItem();
-        }, child: Text("Add Product",style:TextStyle(fontSize:22.0)))),
-            
+            const SizedBox(height: 4),
+            OutlinedButton.icon(
+              onPressed: () => _pickColorPhotos(color),
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              label: const Text("Add photos"),
+            ),
+            if (color.photos.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 104,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: color.photos.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(width: 10),
+                  itemBuilder: (context, index) {
+                    final photo = color.photos[index];
+                    return SizedBox(
+                      width: 82,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.memory(
+                                photo.bytes,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 2,
+                            right: 2,
+                            child: InkWell(
+                              onTap: () =>
+                                  setState(() => color.photos.removeAt(index)),
+                              child: Container(
+                                decoration: const BoxDecoration(
+                                  color: Colors.white,
+                                  shape: BoxShape.circle,
+                                ),
+                                padding: const EdgeInsets.all(3),
+                                child: const Icon(Icons.close, size: 16),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
             ],
-        ),
+          ],
         ),
       ),
-      );
-    
+    );
   }
+}
+
+class _ColorChoice {
+  final String name;
+  final Color color;
+
+  const _ColorChoice(this.name, this.color);
+}
+
+class _ProductColorDraft {
+  final String name;
+  final String hex;
+  final Color color;
+  final List<_ColorPhoto> photos = [];
+
+  _ProductColorDraft({
+    required this.name,
+    required this.hex,
+    required this.color,
+  });
+}
+
+class _ColorPhoto {
+  final String name;
+  final Uint8List bytes;
+
+  const _ColorPhoto(this.name, this.bytes);
 }

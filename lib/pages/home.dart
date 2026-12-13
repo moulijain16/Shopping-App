@@ -369,6 +369,7 @@ class _HomeState extends State<Home> {
               price: (data['Price'] ?? "").toString(),
               name: (data["Name"] ?? "").toString(),
               image: (data['Image'] ?? "").toString(),
+              product: Map<String, dynamic>.from(data),
             ),
           ),
         );
