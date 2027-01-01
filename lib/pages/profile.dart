@@ -13,7 +13,8 @@ import "package:shoppingapp/services/user_session.dart";
 import "package:shoppingapp/widget/category_data.dart";
 
 class Profile extends StatefulWidget {
-  const Profile({super.key});
+  final bool selectForCheckout;
+  const Profile({super.key, this.selectForCheckout = false});
 
   @override
   State<Profile> createState() => _ProfileState();
@@ -300,6 +301,46 @@ class _ProfileState extends State<Profile> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Color(0xfff2f2f2),
+      bottomNavigationBar: widget.selectForCheckout
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+                child: ElevatedButton(
+                  onPressed: () {
+                    if (phone == null ||
+                        phone!.trim().isEmpty ||
+                        address == null ||
+                        address!.trim().isEmpty) {
+                      _toast(
+                        "Please add your phone number and delivery address",
+                        error: true,
+                      );
+                      openEditSheet();
+                      return;
+                    }
+                    final fullAddress = [
+                      if (name != null && name!.isNotEmpty) name!,
+                      phone!,
+                      address!,
+                    ].join('\n');
+                    Navigator.pop(context, fullAddress);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Confirm & Continue to Pay',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            )
+          : null,
       body: loading
           ? Center(child: CircularProgressIndicator(color: AppColors.accent))
           : SingleChildScrollView(

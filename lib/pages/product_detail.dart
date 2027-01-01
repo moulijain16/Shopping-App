@@ -1,11 +1,16 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:shoppingapp/pages/cart.dart';
+import 'package:shoppingapp/pages/order_receipt.dart';
+import 'package:shoppingapp/pages/profile.dart';
 import 'package:shoppingapp/services/database.dart';
 import 'package:shoppingapp/services/payment_service.dart';
 import 'package:shoppingapp/services/razorpay_web_service.dart';
@@ -40,14 +45,13 @@ class _ProductDetailState extends State<ProductDetail> {
 
   String? name, mail, image, userId;
   String? selectedSize, selectedColor;
+  String? deliveryAddress;
   int galleryColorIndex = 0;
   int galleryImageIndex = 0;
   final Set<String> _failedImageUrls = {};
   PaymentService? paymentService;
 
-  String get backendUrl => kIsWeb
-      ? 'http://localhost:3000'
-      : 'https://shopping-app-jdbx.onrender.com';
+  String get backendUrl => 'https://shopping-app-jdbx.onrender.com';
 
   Map<String, dynamic> get _product =>
       widget.product ??
@@ -187,10 +191,46 @@ class _ProductDetailState extends State<ProductDetail> {
     setState(() => _failedImageUrls.add(imageUrl));
   }
 
-  Color _colorFromHex(dynamic value) {
-    final hex = value?.toString().replaceFirst('#', '') ?? '';
-    final parsed = int.tryParse(hex, radix: 16);
-    return parsed == null ? Colors.grey : Color(0xFF000000 | parsed);
+  Color _colorFromHex(dynamic value, {String? colorName}) {
+    final hex = value?.toString().replaceFirst('#', '').trim() ?? '';
+    final parsed = hex.length == 6 || hex.length == 8
+        ? int.tryParse(hex, radix: 16)
+        : null;
+    if (parsed != null) {
+      return hex.length == 6 ? Color(0xFF000000 | parsed) : Color(parsed);
+    }
+    const namedColors = <String, Color>{
+      'black': Colors.black,
+      'white': Colors.white,
+      'red': Colors.red,
+      'pink': Colors.pink,
+      'rose': Color(0xFFE91E63),
+      'blue': Colors.blue,
+      'navy': Color(0xFF001F3F),
+      'sky': Colors.lightBlue,
+      'green': Colors.green,
+      'olive': Color(0xFF556B2F),
+      'mint': Color(0xFF98FF98),
+      'yellow': Colors.yellow,
+      'mustard': Color(0xFFFFDB58),
+      'orange': Colors.orange,
+      'peach': Color(0xFFFFDAB9),
+      'purple': Colors.purple,
+      'lavender': Color(0xFFE6E6FA),
+      'brown': Colors.brown,
+      'beige': Color(0xFFF5F5DC),
+      'cream': Color(0xFFFFFDD0),
+      'maroon': Color(0xFF800000),
+      'gold': Color(0xFFFFD700),
+      'silver': Color(0xFFC0C0C0),
+      'grey': Colors.grey,
+      'gray': Colors.grey,
+    };
+    final key = (colorName ?? '').trim().toLowerCase();
+    for (final entry in namedColors.entries) {
+      if (key.contains(entry.key)) return entry.value;
+    }
+    return Colors.grey;
   }
 
   Future<void> getthesharedpref() async {
@@ -219,6 +259,9 @@ class _ProductDetailState extends State<ProductDetail> {
         galleryColorIndex = index;
         selectedColor = (_colors[index]['name'] ?? '').toString();
       }
+    }
+    if (selectedColor == null && _colors.isNotEmpty) {
+      selectedColor = (_colors[0]['name'] ?? '').toString();
     }
     ontheload();
     if (!kIsWeb) {
@@ -264,6 +307,9 @@ class _ProductDetailState extends State<ProductDetail> {
       "Status": "On the way",
       "Size": selectedSize,
       "Color": selectedColor,
+      "Address": deliveryAddress ?? '',
+      "EstimatedDelivery": "5 to 7 days",
+      "ReturnPolicy": "7-day easy return",
     };
     await DatabaseMethods().orderDetails(orderInfoMap);
   }
@@ -298,9 +344,20 @@ class _ProductDetailState extends State<ProductDetail> {
       }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Payment verified! Order saved successfully.'),
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OrderReceiptPage(
+            productName: widget.name,
+            productDetail: widget.detail,
+            productImage: _currentImage.isEmpty ? widget.image : _currentImage,
+            price: widget.price,
+            size: selectedSize ?? '-',
+            color: selectedColor ?? '-',
+            deliveryAddress: deliveryAddress ?? 'Not specified',
+            estimatedDelivery: '5 to 7 days',
+            returnPolicy: '7-day easy return',
+          ),
         ),
       );
     } catch (e) {
@@ -308,6 +365,18 @@ class _ProductDetailState extends State<ProductDetail> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Order error: $e')));
+    }
+  }
+
+  Future<void> _confirmAddressAndPay() async {
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const Profile(selectForCheckout: true)),
+    );
+    if (!mounted) return;
+    if (result != null && result.trim().isNotEmpty) {
+      deliveryAddress = result.trim();
+      await startPayment();
     }
   }
 
@@ -470,6 +539,8 @@ class _ProductDetailState extends State<ProductDetail> {
                           _productDetails(),
                         ],
                         const SizedBox(height: 26),
+                        _reviewsSection(),
+                        const SizedBox(height: 26),
                         _similarProducts(),
                       ],
                     ),
@@ -512,7 +583,7 @@ class _ProductDetailState extends State<ProductDetail> {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: () {
-                    if (_requireSelections()) startPayment();
+                    if (_requireSelections()) _confirmAddressAndPay();
                   },
                   icon: const Icon(Icons.bolt),
                   label: const Text('Buy Now'),
@@ -637,24 +708,6 @@ class _ProductDetailState extends State<ProductDetail> {
               color: _accent,
             ),
           ),
-          const SizedBox(height: 10),
-          const Row(
-            children: [
-              Icon(
-                Icons.local_shipping_outlined,
-                color: Colors.green,
-                size: 20,
-              ),
-              SizedBox(width: 7),
-              Text(
-                'Free delivery',
-                style: TextStyle(
-                  color: Colors.green,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
           const SizedBox(height: 20),
           const Text(
             'Color',
@@ -666,9 +719,9 @@ class _ProductDetailState extends State<ProductDetail> {
             runSpacing: 10,
             children: List.generate(_colors.length, (index) {
               final color = _colors[index];
-              final swatch = _colorFromHex(color['hex']);
-              final isSelected =
-                  selectedColor == (color['name'] ?? '').toString();
+              final colorName = (color['name'] ?? '').toString();
+              final swatch = _colorFromHex(color['hex'], colorName: colorName);
+              final isSelected = selectedColor == colorName;
               return Tooltip(
                 message: (color['name'] ?? 'Color').toString(),
                 child: GestureDetector(
@@ -764,8 +817,558 @@ class _ProductDetailState extends State<ProductDetail> {
     );
   }
 
+  Widget _reviewsSection() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('Reviews')
+          .where('productName', isEqualTo: widget.name)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final docs = snapshot.data?.docs ?? [];
+        final reviews = docs
+            .map((d) => {'id': d.id, ...d.data() as Map<String, dynamic>})
+            .toList()
+          ..sort((a, b) {
+            final ta = a['createdAt'] as Timestamp?;
+            final tb = b['createdAt'] as Timestamp?;
+            if (ta == null || tb == null) return 0;
+            return tb.compareTo(ta);
+          });
+
+        double avgRating = 0;
+        if (reviews.isNotEmpty) {
+          final total = reviews.fold<double>(
+            0,
+            (sum, r) => sum + ((r['rating'] ?? 0) as num).toDouble(),
+          );
+          avgRating = total / reviews.length;
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Ratings & Reviews',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                  ),
+                  if (mail != null && mail!.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _showWriteReviewSheet,
+                      icon: const Icon(Icons.rate_review_outlined, size: 18),
+                      label: const Text('Write Review'),
+                      style: TextButton.styleFrom(foregroundColor: _accent),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Text(
+                    reviews.isEmpty ? '0.0' : avgRating.toStringAsFixed(1),
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: List.generate(5, (i) {
+                          final filled = avgRating >= i + 1;
+                          final half = !filled && avgRating >= i + 0.5;
+                          return Icon(
+                            filled
+                                ? Icons.star_rounded
+                                : (half
+                                      ? Icons.star_half_rounded
+                                      : Icons.star_border_rounded),
+                            color: Colors.amber,
+                            size: 20,
+                          );
+                        }),
+                      ),
+                      Text(
+                        '${reviews.length} ${reviews.length == 1 ? 'review' : 'reviews'}',
+                        style: const TextStyle(
+                          color: Colors.black54,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (reviews.isEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  mail != null && mail!.isNotEmpty
+                      ? 'No reviews yet. Be the first to review!'
+                      : 'No reviews yet. Log in to write a review.',
+                  style: const TextStyle(color: Colors.black54),
+                ),
+              ] else ...[
+                const Divider(height: 24),
+                ...reviews.map((review) {
+                  final docId = (review['id'] ?? '').toString();
+                  final rating = ((review['rating'] ?? 0) as num).toInt();
+                  final userName = (review['userName'] ?? 'Customer')
+                      .toString();
+                  final reviewEmail = (review['userEmail'] ?? '').toString();
+                  final isOwner =
+                      mail != null &&
+                      mail!.isNotEmpty &&
+                      reviewEmail == mail;
+                  final comment = (review['comment'] ?? '').toString();
+                  final photos = (review['photos'] is List)
+                      ? (review['photos'] as List)
+                            .map((e) => e.toString())
+                            .where((e) => e.isNotEmpty)
+                            .toList()
+                      : <String>[];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              userName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                ...List.generate(
+                                  5,
+                                  (i) => Icon(
+                                    i < rating
+                                        ? Icons.star_rounded
+                                        : Icons.star_border_rounded,
+                                    color: Colors.amber,
+                                    size: 16,
+                                  ),
+                                ),
+                                if (isOwner && docId.isNotEmpty)
+                                  IconButton(
+                                    tooltip: 'Edit your review',
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                      color: _accent,
+                                    ),
+                                    onPressed: () => _showWriteReviewSheet(
+                                      existingDocId: docId,
+                                      initialRating: rating,
+                                      initialComment: comment,
+                                      initialPhotos: photos,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        if (comment.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            comment,
+                            style: const TextStyle(
+                              color: Colors.black87,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                        if (photos.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 76,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: photos.length,
+                              separatorBuilder: (c, i) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (c, i) => ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.network(
+                                  photos[i],
+                                  width: 76,
+                                  height: 76,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (c, e, s) => const SizedBox(
+                                    width: 76,
+                                    height: 76,
+                                    child: Icon(Icons.broken_image_outlined),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showWriteReviewSheet({
+    String? existingDocId,
+    int initialRating = 5,
+    String initialComment = '',
+    List<String> initialPhotos = const [],
+  }) async {
+    int selectedStars = initialRating;
+    final commentController = TextEditingController(text: initialComment);
+    final existingUrls = List<String>.from(initialPhotos);
+    final pickedBytes = <Uint8List>[];
+    bool submitting = false;
+    final isEditing = existingDocId != null && existingDocId.isNotEmpty;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.of(context).viewInsets.bottom + 20,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          isEditing ? 'Edit Your Review' : 'Write a Review',
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (isEditing)
+                          TextButton.icon(
+                            onPressed: submitting
+                                ? null
+                                : () async {
+                                    setSheetState(() => submitting = true);
+                                    await FirebaseFirestore.instance
+                                        .collection('Reviews')
+                                        .doc(existingDocId)
+                                        .delete();
+                                    if (sheetContext.mounted) {
+                                      Navigator.pop(sheetContext);
+                                    }
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(this.context)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: Text('Review deleted'),
+                                            ),
+                                          );
+                                    }
+                                  },
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'Delete',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: List.generate(5, (i) {
+                        final star = i + 1;
+                        return IconButton(
+                          onPressed: () =>
+                              setSheetState(() => selectedStars = star),
+                          icon: Icon(
+                            star <= selectedStars
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            color: Colors.amber,
+                            size: 32,
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: commentController,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        hintText: 'Share your thoughts about this product...',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: submitting
+                              ? null
+                              : () async {
+                                  final picker = ImagePicker();
+                                  final files = await picker.pickMultiImage();
+                                  if (files.isEmpty) return;
+                                  final bytes = await Future.wait(
+                                    files.map((f) => f.readAsBytes()),
+                                  );
+                                  setSheetState(() {
+                                    pickedBytes.addAll(bytes);
+                                  });
+                                },
+                          icon: const Icon(Icons.add_a_photo_outlined),
+                          label: const Text('Add Photos'),
+                        ),
+                        const SizedBox(width: 10),
+                        if (pickedBytes.isNotEmpty)
+                          Text('${pickedBytes.length} selected'),
+                      ],
+                    ),
+                    if (existingUrls.isNotEmpty || pickedBytes.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 76,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            ...existingUrls.asMap().entries.map((entry) {
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Stack(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.network(
+                                        entry.value,
+                                        width: 68,
+                                        height: 68,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 2,
+                                      right: 2,
+                                      child: GestureDetector(
+                                        onTap: () => setSheetState(
+                                          () => existingUrls.removeAt(entry.key),
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.black54,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.close,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                            ...pickedBytes.asMap().entries.map((entry) {
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Stack(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.memory(
+                                        entry.value,
+                                        width: 68,
+                                        height: 68,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 2,
+                                      right: 2,
+                                      child: GestureDetector(
+                                        onTap: () => setSheetState(
+                                          () => pickedBytes.removeAt(entry.key),
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.black54,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.close,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: submitting
+                            ? null
+                            : () async {
+                                setSheetState(() => submitting = true);
+                                try {
+                                  final uploadedUrls = <String>[];
+                                  for (var i = 0; i < pickedBytes.length; i++) {
+                                    final ref = FirebaseStorage.instance
+                                        .ref()
+                                        .child(
+                                          'review_images/${DateTime.now().millisecondsSinceEpoch}_$i.jpg',
+                                        );
+                                    await ref.putData(
+                                      pickedBytes[i],
+                                      SettableMetadata(
+                                        contentType: 'image/jpeg',
+                                      ),
+                                    );
+                                    uploadedUrls.add(
+                                      await ref.getDownloadURL(),
+                                    );
+                                  }
+                                  final allPhotos = [
+                                    ...existingUrls,
+                                    ...uploadedUrls,
+                                  ];
+                                  if (isEditing) {
+                                    await FirebaseFirestore.instance
+                                        .collection('Reviews')
+                                        .doc(existingDocId)
+                                        .update({
+                                          'rating': selectedStars,
+                                          'comment': commentController.text
+                                              .trim(),
+                                          'photos': allPhotos,
+                                          'updatedAt':
+                                              FieldValue.serverTimestamp(),
+                                        });
+                                  } else {
+                                    await FirebaseFirestore.instance
+                                        .collection('Reviews')
+                                        .add({
+                                          'productName': widget.name,
+                                          'userName':
+                                              (name != null && name!.isNotEmpty)
+                                              ? name
+                                              : 'Customer',
+                                          'userEmail': mail ?? '',
+                                          'rating': selectedStars,
+                                          'comment': commentController.text
+                                              .trim(),
+                                          'photos': allPhotos,
+                                          'createdAt':
+                                              FieldValue.serverTimestamp(),
+                                        });
+                                  }
+                                  if (sheetContext.mounted) {
+                                    Navigator.pop(sheetContext);
+                                  }
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(this.context)
+                                        .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Thank you for your review!',
+                                            ),
+                                          ),
+                                        );
+                                  }
+                                } catch (e) {
+                                  setSheetState(() => submitting = false);
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(this.context)
+                                        .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Failed to submit review: $e',
+                                            ),
+                                          ),
+                                        );
+                                  }
+                                }
+                              },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        child: submitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Submit Review'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _similarProducts() {
-    if (_category.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -777,8 +1380,7 @@ class _ProductDetailState extends State<ProductDetail> {
         StreamBuilder<QuerySnapshot>(
           stream: FirebaseFirestore.instance
               .collection('Products')
-              .where('Category', isEqualTo: _category)
-              .limit(12)
+              .limit(30)
               .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -789,10 +1391,17 @@ class _ProductDetailState extends State<ProductDetail> {
                 child: CircularProgressIndicator(color: _accent),
               );
             }
-            final similar = snapshot.data!.docs
+            final all = snapshot.data!.docs
                 .map((doc) => doc.data() as Map<String, dynamic>)
-                .where((product) => product['Name'] != widget.name)
+                .where((p) => (p['Name'] ?? '').toString() != widget.name)
                 .toList();
+            final sameCategory = all
+                .where((p) => (p['Category'] ?? '').toString() == _category)
+                .toList();
+            final otherCategory = all
+                .where((p) => (p['Category'] ?? '').toString() != _category)
+                .toList();
+            final similar = [...sameCategory, ...otherCategory].take(12).toList();
             if (similar.isEmpty) return const Text('No similar products yet.');
             return SizedBox(
               height: 255,
@@ -840,7 +1449,14 @@ class _ProductDetailState extends State<ProductDetail> {
               Expanded(
                 child: SizedBox(
                   width: double.infinity,
-                  child: Image.network(productImage, fit: BoxFit.cover),
+                  child: Image.network(
+                    productImage,
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, s) => const Icon(
+                      Icons.image_not_supported_outlined,
+                      color: Colors.black26,
+                    ),
+                  ),
                 ),
               ),
               Padding(

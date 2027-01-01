@@ -56,6 +56,7 @@ class _AddProductState extends State<AddProduct> {
   final TextEditingController detailcontroller = TextEditingController();
   final Set<String> _selectedSizes = {};
   final List<_ProductColorDraft> _selectedColors = [];
+  final List<_ColorPhoto> _mainImagePhotos = [];
 
   Uint8List? selectedImage;
   _ColorChoice? _selectedMainImageColor;
@@ -74,16 +75,27 @@ class _AddProductState extends State<AddProduct> {
 
   Future<void> getImage() async {
     try {
-      final image = await _picker.pickImage(source: ImageSource.gallery);
-      if (image == null) return;
-      final bytes = await image.readAsBytes();
+      final files = await _picker.pickMultiImage();
+      if (files.isEmpty) return;
+
+      final mainImage = await files.first.readAsBytes();
+      final thumbnailPhotos = <_ColorPhoto>[];
+      for (final file in files.skip(1)) {
+        thumbnailPhotos.add(_ColorPhoto(file.name, await file.readAsBytes()));
+      }
       if (!mounted) return;
       setState(() {
-        selectedImage = bytes;
+        selectedImage = mainImage;
+        _mainImagePhotos
+          ..clear()
+          ..addAll(thumbnailPhotos);
         _selectedMainImageColor = null;
       });
     } catch (error) {
-      _showMessage("Could not select the main image: $error", isError: true);
+      _showMessage(
+        "Could not select the main image and thumbnails: $error",
+        isError: true,
+      );
     }
   }
 
@@ -103,7 +115,11 @@ class _AddProductState extends State<AddProduct> {
   }
 
   void _addColor(_ColorChoice choice) {
-    if (_selectedColors.any((color) => color.name == choice.name)) return;
+    if (_selectedColors.any(
+      (color) => color.name.toLowerCase() == choice.name.toLowerCase(),
+    )) {
+      return;
+    }
     setState(() {
       _selectedColors.add(
         _ProductColorDraft(
@@ -194,7 +210,18 @@ class _AddProductState extends State<AddProduct> {
       }
       for (final color in orderedColors) {
         final colorImages = <String>[];
-        if (color == mainColorDraft) colorImages.add(mainImageUrl);
+        if (color == mainColorDraft) {
+          colorImages.add(mainImageUrl);
+          for (var index = 0; index < _mainImagePhotos.length; index++) {
+            final photo = _mainImagePhotos[index];
+            final imageUrl = await _uploadImage(
+              photo.bytes,
+              "main_color_${index + 1}_${photo.name}",
+            );
+            colorImages.add(imageUrl);
+            allImageUrls.add(imageUrl);
+          }
+        }
         for (var index = 0; index < color.photos.length; index++) {
           final photo = color.photos[index];
           final imageUrl = await _uploadImage(
@@ -231,6 +258,7 @@ class _AddProductState extends State<AddProduct> {
       if (!mounted) return;
       setState(() {
         selectedImage = null;
+        _mainImagePhotos.clear();
         namecontroller.clear();
         pricecontroller.clear();
         detailcontroller.clear();
@@ -366,8 +394,14 @@ class _AddProductState extends State<AddProduct> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                "Main Product Image (required)",
+                "Main Image & Thumbnails (required)",
                 style: AppWidget.lightTextFeildStyle(),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                "Select multiple photos: the first is the main image, "
+                "and the rest become thumbnails for its selected color.",
+                style: TextStyle(color: Colors.black54, fontSize: 12),
               ),
               const SizedBox(height: 14),
               Center(
@@ -386,6 +420,16 @@ class _AddProductState extends State<AddProduct> {
                         ? const Icon(Icons.camera_alt_outlined, size: 42)
                         : Image.memory(selectedImage!, fit: BoxFit.cover),
                   ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: getImage,
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(
+                  selectedImage == null
+                      ? "Select main image and thumbnails"
+                      : "Replace main image and thumbnails",
                 ),
               ),
               const SizedBox(height: 18),
@@ -412,6 +456,21 @@ class _AddProductState extends State<AddProduct> {
                 onSelected: (choice) =>
                     setState(() => _selectedMainImageColor = choice),
               ),
+              if (selectedImage != null) ...[
+                const SizedBox(height: 8),
+                if (_mainImagePhotos.isNotEmpty) ...[
+                  Text(
+                    "Thumbnails (${_mainImagePhotos.length})",
+                    style: AppWidget.lightTextFeildStyle(),
+                  ),
+                  const SizedBox(height: 6),
+                  _photoPreviewList(
+                    _mainImagePhotos,
+                    onRemove: (index) =>
+                        setState(() => _mainImagePhotos.removeAt(index)),
+                  ),
+                ],
+              ],
               const SizedBox(height: 22),
               _textField(label: "Product Name", controller: namecontroller),
               const SizedBox(height: 18),
@@ -588,6 +647,48 @@ class _AddProductState extends State<AddProduct> {
     );
   }
 
+  Widget _photoPreviewList(
+    List<_ColorPhoto> photos, {
+    required ValueChanged<int> onRemove,
+  }) {
+    return SizedBox(
+      height: 104,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: photos.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 10),
+        itemBuilder: (context, index) => SizedBox(
+          width: 82,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(photos[index].bytes, fit: BoxFit.cover),
+                ),
+              ),
+              Positioned(
+                top: 2,
+                right: 2,
+                child: InkWell(
+                  onTap: () => onRemove(index),
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    padding: const EdgeInsets.all(3),
+                    child: const Icon(Icons.close, size: 16),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _colorCard(_ProductColorDraft color) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -622,49 +723,10 @@ class _AddProductState extends State<AddProduct> {
             ),
             if (color.photos.isNotEmpty) ...[
               const SizedBox(height: 8),
-              SizedBox(
-                height: 104,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: color.photos.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(width: 10),
-                  itemBuilder: (context, index) {
-                    final photo = color.photos[index];
-                    return SizedBox(
-                      width: 82,
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.memory(
-                                photo.bytes,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 2,
-                            right: 2,
-                            child: InkWell(
-                              onTap: () =>
-                                  setState(() => color.photos.removeAt(index)),
-                              child: Container(
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                ),
-                                padding: const EdgeInsets.all(3),
-                                child: const Icon(Icons.close, size: 16),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+              _photoPreviewList(
+                color.photos,
+                onRemove: (index) =>
+                    setState(() => color.photos.removeAt(index)),
               ),
             ],
           ],

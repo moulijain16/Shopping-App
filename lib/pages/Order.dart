@@ -30,6 +30,7 @@
 
 import "package:flutter/material.dart";
 import "package:cloud_firestore/cloud_firestore.dart";
+import "package:shoppingapp/pages/order_receipt.dart";
 import "package:shoppingapp/services/database.dart";
 import "package:shoppingapp/services/user_session.dart";
 import "package:shoppingapp/widget/support_widget.dart";
@@ -86,8 +87,33 @@ class _OrderState extends State<Order> {
           itemCount: docs.length,
           itemBuilder: (context, index) {
             final ds = docs[index];
+            final data = ds.data() as Map<String, dynamic>;
 
-            return Container(
+            return GestureDetector(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OrderReceiptPage(
+                      productName: (data["Product"] ?? "").toString(),
+                      productDetail: (data["Detail"] ?? "").toString(),
+                      productImage: (data["ProductImage"] ?? "").toString(),
+                      price: (data["Price"] ?? "").toString(),
+                      size: (data["Size"] ?? "-").toString(),
+                      color: (data["Color"] ?? "-").toString(),
+                      deliveryAddress:
+                          (data["Address"] ?? "Not specified").toString(),
+                      estimatedDelivery:
+                          (data["EstimatedDelivery"] ?? "5 to 7 days")
+                              .toString(),
+                      returnPolicy:
+                          (data["ReturnPolicy"] ?? "7-day easy return")
+                              .toString(),
+                    ),
+                  ),
+                );
+              },
+              child: Container(
               margin: EdgeInsets.only(bottom: 15),
               padding: EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -147,6 +173,7 @@ class _OrderState extends State<Order> {
                     ),
                   ),
                 ],
+              ),
               ),
             );
           },

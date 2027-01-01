@@ -3,6 +3,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:shoppingapp/pages/all_categories.dart";
 import "package:shoppingapp/pages/all_products.dart";
+import "package:shoppingapp/pages/wishlist.dart";
 import "package:shoppingapp/pages/cart.dart";
 import "package:shoppingapp/pages/product_detail.dart";
 import "package:shoppingapp/services/database.dart";
@@ -67,27 +68,33 @@ class _HomeState extends State<Home> {
       search = true;
     });
 
-    final upper = value.toUpperCase();
+    final query = value.trim().toLowerCase();
+
+    bool matches(dynamic e) {
+      if (e is! Map) return false;
+      final n = (e['Name'] ?? '').toString().toLowerCase();
+      final c = (e['Category'] ?? '').toString().toLowerCase();
+      final d = (e['Detail'] ?? '').toString().toLowerCase();
+      return n.contains(query) || c.contains(query) || d.contains(query);
+    }
 
     if (queryResultSet.isEmpty) {
-      DatabaseMethods().search(upper.substring(0, 1)).then((QuerySnapshot docs) {
-        debugPrint("Search found: ${docs.docs.length}");
+      FirebaseFirestore.instance
+          .collection("Products")
+          .get()
+          .then((QuerySnapshot docs) {
         queryResultSet = docs.docs
             .map((d) => d.data() as Map<String, dynamic>)
             .where(isShopProduct)
             .toList();
         if (!mounted) return;
         setState(() {
-          tempSearchStore = queryResultSet.where((e) {
-            return (e['UpdatedName'] ?? "").toString().startsWith(upper);
-          }).toList();
+          tempSearchStore = queryResultSet.where(matches).toList();
         });
       });
     } else {
       setState(() {
-        tempSearchStore = queryResultSet.where((e) {
-          return (e['UpdatedName'] ?? "").toString().startsWith(upper);
-        }).toList();
+        tempSearchStore = queryResultSet.where(matches).toList();
       });
     }
   }
@@ -158,8 +165,21 @@ class _HomeState extends State<Home> {
                     ],
                   ),
                   Spacer(),
-                  
-                  SizedBox(width: 12),
+                  IconButton(
+                    tooltip: 'Wishlist',
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const WishlistPage()),
+                      );
+                    },
+                    icon: const Icon(
+                      Icons.favorite_border_rounded,
+                      color: Colors.black87,
+                      size: 28,
+                    ),
+                  ),
+                  SizedBox(width: 8),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
                     child: (image != null && image!.isNotEmpty)
